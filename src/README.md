@@ -25,12 +25,24 @@ A super simple FastAPI application that allows students to view and sign up for 
    - API documentation: http://localhost:8000/docs
    - Alternative documentation: http://localhost:8000/redoc
 
+## Teacher Admin Mode
+
+The default local teacher account is stored in `teachers.json`:
+
+- Username: `admin`
+- Password: `admin`
+
+Use the user icon in the top-right of the page to log in. When logged out, the page remains read-only for students. Only an authenticated teacher can add or remove registrations.
+
 ## API Endpoints
 
 | Method | Endpoint                                                          | Description                                                         |
 | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | GET    | `/activities`                                                     | Get all activities with their details and current participant count |
-| POST   | `/activities/{activity_name}/signup?email=student@mergington.edu` | Sign up for an activity                                             |
+| POST   | `/login?username=admin&password=admin`                            | Create a teacher session                                            |
+| POST   | `/logout`                                                         | End the current teacher session                                     |
+| POST   | `/activities/{activity_name}/signup?email=student@mergington.edu` | Sign up a student, requiring teacher authentication                 |
+| DELETE | `/activities/{activity_name}/unregister?email=student@mergington.edu` | Remove a student, requiring teacher authentication             |
 
 ## Data Model
 

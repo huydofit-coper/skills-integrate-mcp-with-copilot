@@ -5,11 +5,14 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+import json
 import os
+import secrets
 from pathlib import Path
+from pydantic import BaseModel
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -18,6 +21,28 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+# Load teacher credentials from configuration
+teachers_file = Path(__file__).parent / "teachers.json"
+with teachers_file.open(encoding="utf-8") as file:
+    teachers = json.load(file)
+
+sessions = {}
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+def require_admin(authorization: str | None = None):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Admin login required")
+
+    token = authorization.removeprefix("Bearer ").strip()
+    if token not in sessions:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+
 
 # In-memory activity database
 activities = {
@@ -88,8 +113,38 @@ def get_activities():
     return activities
 
 
+@app.post("/login")
+def login(username: str | None = None, password: str | None = None,
+          credentials: LoginRequest | None = None):
+    if credentials:
+        username = credentials.username
+        password = credentials.password
+
+    if not username or not password:
+        raise HTTPException(status_code=422, detail="Username and password required")
+
+    for teacher in teachers:
+        if secrets.compare_digest(username, teacher["username"]):
+            if secrets.compare_digest(password, teacher["password"]):
+                token = secrets.token_urlsafe(32)
+                sessions[token] = username
+                return {"token": token, "username": username}
+
+    raise HTTPException(status_code=401, detail="Invalid username or password")
+
+
+@app.post("/logout")
+def logout(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    token = authorization.removeprefix("Bearer ").strip()
+    sessions.pop(token, None)
+    return {"message": "Logged out"}
+
+
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
+def signup_for_activity(activity_name: str, email: str,
+                       authorization: str | None = Header(default=None)):
+    require_admin(authorization)
     """Sign up a student for an activity"""
     # Validate activity exists
     if activity_name not in activities:
@@ -105,13 +160,18 @@ def signup_for_activity(activity_name: str, email: str):
             detail="Student is already signed up"
         )
 
+    if len(activity["participants"]) >= activity["max_participants"]:
+        raise HTTPException(status_code=400, detail="Activity is full")
+
     # Add student
     activity["participants"].append(email)
     return {"message": f"Signed up {email} for {activity_name}"}
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(activity_name: str, email: str,
+                          authorization: str | None = Header(default=None)):
+    require_admin(authorization)
     """Unregister a student from an activity"""
     # Validate activity exists
     if activity_name not in activities:
